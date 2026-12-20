@@ -36,6 +36,7 @@ HERE = Path(__file__).resolve().parent
 MODELS = HERE / "models"
 SR_IN = 16000          # Whisper wants 16 kHz mono
 BLOCK = 480            # 30 ms blocks
+PLAY_SR = 48000        # playback rate that call apps and BlackHole expect
 
 # Whisper sometimes invents these on near-silence.
 HALLUCINATIONS = {
@@ -149,6 +150,12 @@ class Speaker:
             out.write(np.asarray(audio, dtype=np.float32).reshape(-1, 1))
 
     def _play(self, audio, sr) -> None:
+        # Kokoro makes 24 kHz audio. Opening a device at 24 kHz can force it (e.g. BlackHole) to
+        # switch rate, which breaks call apps listening at 48 kHz. Always play at 48 kHz.
+        if sr != PLAY_SR:
+            n = int(len(audio) * PLAY_SR / sr)
+            audio = np.interp(np.linspace(0, len(audio) - 1, n), np.arange(len(audio)), audio).astype(np.float32)
+            sr = PLAY_SR
         if self.monitor is False:
             sd.play(audio, sr, device=self.device, blocking=True)
             return
