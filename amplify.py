@@ -446,11 +446,14 @@ def main() -> None:
                     mic.close()
                 except Exception:
                     pass
+                tries = 0
                 while True:
                     time.sleep(2)
+                    tries += 1
                     try:
-                        while speaker.aq.unfinished_tasks:  # never reset audio while Eric is talking
-                            time.sleep(0.2)
+                        waited = 0.0
+                        while speaker.aq.unfinished_tasks and waited < 5:  # let Eric finish, but don't hang on a stuck device
+                            time.sleep(0.2); waited += 0.2
                         for st in list(speaker._streams.values()):
                             try:
                                 st.close()
@@ -460,7 +463,9 @@ def main() -> None:
                         sd._terminate(); sd._initialize()  # refresh the device list so a returning mic is found
                         mic = open_mic()
                         break
-                    except Exception:
+                    except Exception as e:
+                        if tries % 5 == 1:  # say why every ~10 s, so it never looks frozen
+                            log(f"  (still waiting for the mic: {e})")
                         continue
                 log(f"  (mic back: {sd.query_devices(dev(a.input), 'input')['name']})")
                 det.reset()
