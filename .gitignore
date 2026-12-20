@@ -1,0 +1,5 @@
+models/
+phrases/
+_backup*/
+.DS_Store
+__pycache__/
