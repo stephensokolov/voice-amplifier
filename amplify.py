@@ -409,8 +409,14 @@ def main() -> None:
     def on_audio(indata, frames, t, status):
         blocks.put(indata[:, 0].copy())
 
-    with sd.InputStream(samplerate=SR_IN, channels=1, blocksize=BLOCK, dtype="float32",
-                        device=dev(a.input), callback=on_audio):
+    def open_mic():
+        st = sd.InputStream(samplerate=SR_IN, channels=1, blocksize=BLOCK, dtype="float32",
+                            device=dev(a.input), callback=on_audio)
+        st.start()
+        return st
+
+    mic = open_mic()
+    if True:
         log("Calibrating to room noise. Stay quiet for 1 second...")
         det.calibrate([blocks.get() for _ in range(SR_IN // BLOCK)])
         log(f"Mic: {sd.query_devices(dev(a.input), 'input')['name']}   "
@@ -421,7 +427,34 @@ def main() -> None:
         if a.save_phrases:
             (HERE / "phrases").mkdir(exist_ok=True)
         while True:
-            block = blocks.get()
+            try:
+                block = blocks.get(timeout=2)
+            except queue.Empty:
+                # mic went away (e.g. iPhone mic paused or disconnected): wait for it, then carry on
+                log("  (mic stopped sending audio; waiting for it to come back...)")
+                try:
+                    mic.close()
+                except Exception:
+                    pass
+                while True:
+                    time.sleep(2)
+                    try:
+                        while speaker.aq.unfinished_tasks:  # never reset audio while Eric is talking
+                            time.sleep(0.2)
+                        for st in list(speaker._streams.values()):
+                            try:
+                                st.close()
+                            except Exception:
+                                pass
+                        speaker._streams.clear()
+                        sd._terminate(); sd._initialize()  # refresh the device list so a returning mic is found
+                        mic = open_mic()
+                        break
+                    except Exception:
+                        continue
+                log(f"  (mic back: {sd.query_devices(dev(a.input), 'input')['name']})")
+                det.reset()
+                continue
             if muted.is_set():          # don't hear our own output
                 det.reset()
                 continue
