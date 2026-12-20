@@ -137,6 +137,7 @@ class Speaker:
         self.tts = Kokoro(str(onnx), str(voices))
         self.voice, self.speed, self.device = voice, speed, device
         self.monitor = monitor  # False, None (= Mac's default output), or a device name/number
+        self._streams: dict = {}
         self.on_busy = on_busy  # callback(bool): tells the mic to ignore our own voice
         self.q: queue.Queue[str] = queue.Queue()          # sentences waiting to be voiced
         self.aq: queue.Queue = queue.Queue()              # voiced sentences waiting to be played
@@ -144,10 +145,35 @@ class Speaker:
         threading.Thread(target=self._player, daemon=True).start()
         self.tts.create("Ready.", voice=voice, speed=speed, lang="en-us")  # warm up
 
-    @staticmethod
-    def _play_on(device, audio, sr) -> None:
-        with sd.OutputStream(samplerate=sr, channels=1, dtype="float32", device=device) as out:
-            out.write(np.asarray(audio, dtype=np.float32).reshape(-1, 1))
+    def _stream(self, device):
+        """One output stream per device, opened once and kept open. Re-opening the device for
+        every sentence races with call apps (Webex) that are holding it, and fails with
+        PortAudio errors like -50 / -10863."""
+        key = repr(device)
+        st = self._streams.get(key)
+        if st is None:
+            st = sd.OutputStream(samplerate=PLAY_SR, channels=1, dtype="float32", device=device)
+            st.start()
+            self._streams[key] = st
+        return st
+
+    def _play_on(self, device, audio) -> None:
+        data = np.asarray(audio, dtype=np.float32).reshape(-1, 1)
+        for attempt in (1, 2):
+            try:
+                self._stream(device).write(data)
+                return
+            except Exception as e:  # device reset under us: reopen once and retry
+                st = self._streams.pop(repr(device), None)
+                try:
+                    if st is not None:
+                        st.close()
+                except Exception:
+                    pass
+                if attempt == 2:
+                    raise
+                log(f"  (audio device hiccup: {e}; reopening)")
+                time.sleep(0.3)
 
     def _play(self, audio, sr) -> None:
         # Kokoro makes 24 kHz audio. Opening a device at 24 kHz can force it (e.g. BlackHole) to
@@ -155,14 +181,13 @@ class Speaker:
         if sr != PLAY_SR:
             n = int(len(audio) * PLAY_SR / sr)
             audio = np.interp(np.linspace(0, len(audio) - 1, n), np.arange(len(audio)), audio).astype(np.float32)
-            sr = PLAY_SR
         if self.monitor is False:
-            sd.play(audio, sr, device=self.device, blocking=True)
+            self._play_on(self.device, audio)
             return
         # play to the call (e.g. BlackHole) and to your own headphones at the same time
-        t = threading.Thread(target=self._play_on, args=(self.monitor, audio, sr))
+        t = threading.Thread(target=self._play_on, args=(self.monitor, audio))
         t.start()
-        self._play_on(self.device, audio, sr)
+        self._play_on(self.device, audio)
         t.join()
 
     @staticmethod
