@@ -14,6 +14,13 @@ Stay quiet for 1 second while it calibrates, then whisper. Eric speaks after 0.9
 3. Set the call app's microphone to BlackHole 2ch. If the app has no mic setting (WhatsApp),
    set System Settings > Sound > Input to BlackHole 2ch, and set it back to the Studio Display mic after the call.
 
+## Call checklist (order matters)
+1. BlackHole 2ch at 48,000 Hz (Audio MIDI Setup).
+2. Start the amplifier first, wait for "Listening".
+3. Then open the call app and pick BlackHole 2ch as microphone.
+If the call app hears nothing: quit everything, run `~/.local/bin/uv run bhtest.py` (should say WORKING), and restart the Mac if it doesn't.
+WhatsApp ignores BlackHole: use `--input "iPhone" --output "Studio Display"`, caller in AirPods, WhatsApp on the display mic.
+
 ## Tuning
 - Cuts you off mid-sentence: `--pause-ms 1200`
 - Misses quiet whispers: `--sensitivity 1.5`  /  triggers on noise: `--sensitivity 2.5`
