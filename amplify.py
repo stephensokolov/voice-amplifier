@@ -415,7 +415,17 @@ def main() -> None:
         st.start()
         return st
 
-    mic = open_mic()
+    while True:  # the mic may not be ready yet (e.g. iPhone mic paused): wait for it
+        try:
+            mic = open_mic()
+            break
+        except Exception as e:
+            log(f"Mic not available yet ({e}). Unpause or reconnect it; retrying...")
+            time.sleep(2)
+            try:
+                sd._terminate(); sd._initialize()
+            except Exception:
+                pass
     if True:
         log("Calibrating to room noise. Stay quiet for 1 second...")
         det.calibrate([blocks.get() for _ in range(SR_IN // BLOCK)])
